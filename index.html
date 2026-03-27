@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AI Sentry Core</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <style>
+        body { background: #000; color: #0f0; font-family: 'Courier New', monospace; text-align: center; }
+        .box { border: 1px solid #0f0; padding: 20px; margin: 10px; border-radius: 10px; display: inline-block; width: 150px; }
+        .val { font-size: 2em; color: white; display: block; }
+        #starter { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: black; z-index: 100; display: flex; align-items: center; justify-content: center; }
+        button { padding: 20px; font-size: 1.5em; background: #0f0; cursor: pointer; border: none; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="starter"><button onclick="startSystem()">INITIALIZE AI SYSTEM</button></div>
+
+    <h1>AI TELEMETRY UNIT</h1>
+    <div class="box">TEMP<span class="val" id="T">--</span></div>
+    <div class="box">HUMID<span class="val" id="H">--</span></div>
+    <div class="box">VOLT<span class="val" id="V">--</span></div>
+    <div class="box">CURR<span class="val" id="A">--</span></div>
+    <div class="box">PRES<span class="val" id="P">--</span></div>
+    <div class="box">OBJECTS<span class="val" id="Cnt">0</span></div>
+
+    <script>
+        const client = new Paho.MQTT.Client("broker.hivemq.com", 8884, "cli_" + Math.random());
+        let lastSpeech = 0;
+
+        function startSystem() {
+            document.getElementById('starter').style.display = 'none';
+            window.speechSynthesis.cancel(); // Clear any stuck voices
+            const welcome = new SpeechSynthesisUtterance("System Synchronized. Voice Assistant Active.");
+            window.speechSynthesis.speak(welcome);
+            client.connect({ useSSL: true, onSuccess: () => client.subscribe("office/data/stream") });
+        }
+
+        client.onMessageArrived = (msg) => {
+            const raw = msg.payloadString;
+            console.log("Input:", raw);
+
+            // Handle Vibration independently
+            if (raw.includes("VIBRATION")) {
+                window.speechSynthesis.speak(new SpeechSynthesisUtterance("Vibration alert."));
+                return;
+            }
+
+            // Parse T:25,H:40,V:12,A:0.5,P:1013,Cnt:1
+            const parts = raw.split(',');
+            let data = {};
+            parts.forEach(p => {
+                const [k, v] = p.split(':');
+                if (k && v && document.getElementById(k)) {
+                    document.getElementById(k).innerText = v;
+                    data[k] = v;
+                }
+            });
+
+            // Voice Logic: Only speak if the data is valid and 15 seconds have passed
+            let now = Date.now();
+            if (now - lastSpeech > 15000 && data.T && data.V) {
+                window.speechSynthesis.cancel(); // Kill old voice to avoid lag
+                const report = new SpeechSynthesisUtterance(`Temperature is ${data.T} degrees. Voltage is ${data.V} volts.`);
+                window.speechSynthesis.speak(report);
+                lastSpeech = now;
+            }
+        };
+    </script>
+</body>
+</html>
